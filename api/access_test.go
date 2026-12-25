@@ -88,3 +88,16 @@ func TestAllowedGroupIDsParsing(t *testing.T) {
 		t.Errorf("got %v", ids)
 	}
 }
+
+// A crafted user ID must be refused before any Keycloak call (the App here has no client).
+func TestAccessRefusesBadUserID(t *testing.T) {
+	t.Setenv("ACCESS_GROUPS", "g1")
+	id := "59cbcc43-1e6d-442b-aaf9-7ece6b2112b2"
+	for _, uid := range []string{id + "%23", id + "%3F", id + "%3Fx=1", "u1", id + "%20"} {
+		for _, m := range []string{"PUT", "DELETE"} {
+			if code := serve(t, claimsWith(AccessRole), m, "/access/groups/g1/members/"+uid); code != http.StatusBadRequest {
+				t.Errorf("%s with user id %q = %d, want 400", m, uid, code)
+			}
+		}
+	}
+}

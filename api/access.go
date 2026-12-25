@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/Nerzal/gocloak/v11"
@@ -21,6 +22,11 @@ import (
 const AccessRole = "access-delegate"
 
 const accessRealm = "main"
+
+// The Keycloak client builds URLs by joining strings without escaping, so a user ID such as
+// "<id>#" or "<id>?" would reach a different endpoint (DELETE on the user itself).
+// Only a well formed UUID may get that far.
+var userIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type accessGroup struct {
 	ID   string `json:"id"`
@@ -143,6 +149,10 @@ func (a *App) accessAdd(w http.ResponseWriter, r *http.Request) {
 		httputil.NewUnauthorizedError(pkgerr.New("group is not allowed")).Abort(w, r)
 		return
 	}
+	if !userIDPattern.MatchString(userID) {
+		httputil.RespondWithError(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
 	ctx := context.Background()
 	if _, err := a.client.GetUserByID(ctx, a.token.AccessToken, accessRealm, userID); err != nil {
 		httputil.RespondWithError(w, http.StatusNotFound, "user not found")
@@ -171,6 +181,10 @@ func (a *App) accessRemove(w http.ResponseWriter, r *http.Request) {
 	groupID, userID := vars["gid"], vars["uid"]
 	if !allowedGroupIDs()[groupID] {
 		httputil.NewUnauthorizedError(pkgerr.New("group is not allowed")).Abort(w, r)
+		return
+	}
+	if !userIDPattern.MatchString(userID) {
+		httputil.RespondWithError(w, http.StatusBadRequest, "invalid user id")
 		return
 	}
 	ctx := context.Background()
