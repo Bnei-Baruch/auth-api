@@ -119,6 +119,9 @@ func (a *App) initializeRoutes() {
 	a.Router.HandleFunc("/remove/{id}", a.removeUser).Methods("GET")
 	a.Router.HandleFunc("/cleanup", a.cleanUsers).Methods("GET")
 	a.Router.HandleFunc("/self_remove", a.selfRemove).Methods("DELETE")
+	a.Router.HandleFunc("/access/groups", a.accessGroups).Methods("GET")
+	a.Router.HandleFunc("/access/find", a.accessFind).Methods("GET")
+	a.Router.HandleFunc("/access/groups/{gid}/members/{uid}", a.accessAdd).Methods("PUT")
 }
 
 func (a *App) initMQTT() {
