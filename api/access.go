@@ -15,8 +15,8 @@ import (
 	"github.com/Bnei-Baruch/auth-api/pkg/middleware"
 )
 
-// Delegated group management: people holding AccessRole may add users to the groups
-// listed in ACCESS_GROUPS (comma separated group IDs) and to no others.
+// Delegated group management: people holding AccessRole may add users to, and remove them
+// from, the groups listed in ACCESS_GROUPS (comma separated group IDs) and no others.
 // The change is made with the service account, so the allow-list below is the only limit.
 const AccessRole = "access-delegate"
 
@@ -158,5 +158,35 @@ func (a *App) accessAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Info().Str("by", caller).Str("user", userID).Str("group", groupID).Bool("member", member).Msg("access: add to group")
+	httputil.RespondWithJSON(w, http.StatusOK, map[string]bool{"member": member})
+}
+
+// DELETE /access/groups/{gid}/members/{uid}: removes the user, then reads the membership back.
+func (a *App) accessRemove(w http.ResponseWriter, r *http.Request) {
+	caller, ok := accessCaller(w, r)
+	if !ok {
+		return
+	}
+	vars := mux.Vars(r)
+	groupID, userID := vars["gid"], vars["uid"]
+	if !allowedGroupIDs()[groupID] {
+		httputil.NewUnauthorizedError(pkgerr.New("group is not allowed")).Abort(w, r)
+		return
+	}
+	ctx := context.Background()
+	if _, err := a.client.GetUserByID(ctx, a.token.AccessToken, accessRealm, userID); err != nil {
+		httputil.RespondWithError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err := a.client.DeleteUserFromGroup(ctx, a.token.AccessToken, accessRealm, userID, groupID); err != nil {
+		httputil.NewInternalError(pkgerr.WithStack(err)).Abort(w, r)
+		return
+	}
+	member, err := a.userInGroup(ctx, userID, groupID)
+	if err != nil {
+		httputil.NewInternalError(pkgerr.WithStack(err)).Abort(w, r)
+		return
+	}
+	log.Info().Str("by", caller).Str("user", userID).Str("group", groupID).Bool("member", member).Msg("access: remove from group")
 	httputil.RespondWithJSON(w, http.StatusOK, map[string]bool{"member": member})
 }

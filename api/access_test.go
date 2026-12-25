@@ -19,6 +19,7 @@ func serve(t *testing.T, claims *middleware.IDTokenClaims, method, path string) 
 	router.HandleFunc("/access/groups", a.accessGroups).Methods("GET")
 	router.HandleFunc("/access/find", a.accessFind).Methods("GET")
 	router.HandleFunc("/access/groups/{gid}/members/{uid}", a.accessAdd).Methods("PUT")
+	router.HandleFunc("/access/groups/{gid}/members/{uid}", a.accessRemove).Methods("DELETE")
 
 	h := middleware.ContextMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rCtx, ok := middleware.ContextFromRequest(r); ok {
@@ -41,6 +42,7 @@ func TestAccessRefusesWithoutRole(t *testing.T) {
 		{"GET", "/access/groups"},
 		{"GET", "/access/find?email=a@b.c&group=g1"},
 		{"PUT", "/access/groups/g1/members/u1"},
+		{"DELETE", "/access/groups/g1/members/u1"},
 	}
 	cases := map[string]*middleware.IDTokenClaims{
 		"no claims (key shortcut / skipped auth)": nil,
@@ -61,6 +63,9 @@ func TestAccessRefusesGroupNotInList(t *testing.T) {
 	if code := serve(t, c, "PUT", "/access/groups/other/members/u1"); code != http.StatusUnauthorized {
 		t.Errorf("add to unlisted group = %d, want 401", code)
 	}
+	if code := serve(t, c, "DELETE", "/access/groups/other/members/u1"); code != http.StatusUnauthorized {
+		t.Errorf("remove from unlisted group = %d, want 401", code)
+	}
 	if code := serve(t, c, "GET", "/access/find?email=a@b.c&group=other"); code != http.StatusBadRequest {
 		t.Errorf("find with unlisted group = %d, want 400", code)
 	}
@@ -70,6 +75,9 @@ func TestAccessEmptyListAllowsNothing(t *testing.T) {
 	t.Setenv("ACCESS_GROUPS", "")
 	if code := serve(t, claimsWith(AccessRole), "PUT", "/access/groups/g1/members/u1"); code != http.StatusUnauthorized {
 		t.Errorf("add with empty allow-list = %d, want 401", code)
+	}
+	if code := serve(t, claimsWith(AccessRole), "DELETE", "/access/groups/g1/members/u1"); code != http.StatusUnauthorized {
+		t.Errorf("remove with empty allow-list = %d, want 401", code)
 	}
 }
 
