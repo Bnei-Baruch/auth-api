@@ -40,6 +40,10 @@ type UserAPI struct {
 }
 
 func (a *App) getGroups(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
 	ctx := context.Background()
 	g, err := a.client.GetGroups(ctx, a.token.AccessToken, "main", gocloak.GetGroupsParams{})
 	if err != nil {
@@ -51,6 +55,10 @@ func (a *App) getGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getUsers(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
 	value := false
 	params := gocloak.GetUsersParams{BriefRepresentation: &value}
 	ctx := context.Background()
@@ -64,6 +72,9 @@ func (a *App) getUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getVerifyUsers(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
 
 	max := 100000
 	params := gocloak.GetUsersParams{Max: &max}
@@ -97,6 +108,10 @@ func (a *App) getMyInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getGroupUsers(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
 	vars := mux.Vars(r)
 	id := vars["id"]
 
@@ -161,6 +176,10 @@ func (a *App) findUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) getUserInfo(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
 	vars := mux.Vars(r)
 	user_id := vars["id"]
 
@@ -183,13 +202,9 @@ func (a *App) getUserInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) searchUsers(w http.ResponseWriter, r *http.Request) {
-	// Check role
-	//authAdmin := checkRole("auth_admin", r)
-	//if !authAdmin {
-	//	e := errors.New("bad permission")
-	//	httputil.NewUnauthorizedError(e).Abort(w, r)
-	//	return
-	//}
+	if !adminOrKey(w, r) {
+		return
+	}
 
 	first, err := strconv.Atoi(r.FormValue("first"))
 	if err != nil {
@@ -255,6 +270,18 @@ func checkRole(role string, r *http.Request) bool {
 			}
 		}
 	}
+	return false
+}
+
+// adminOrKey lets a request through with a token that carries auth_admin, or with the `key`
+// shortcut: such a request has no token and so no claims. Otherwise it answers 401.
+func adminOrKey(w http.ResponseWriter, r *http.Request) bool {
+	rCtx, ok := middleware.ContextFromRequest(r)
+	byKey := ok && rCtx.IDClaims == nil
+	if byKey || checkRole("auth_admin", r) {
+		return true
+	}
+	httputil.NewUnauthorizedError(errors.New("bad permission")).Abort(w, r)
 	return false
 }
 
@@ -736,6 +763,10 @@ func (a *App) approveUserByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) kmediaGroup(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
 	ctx := context.Background()
 
 	// Get User by ID
@@ -757,7 +788,17 @@ func (a *App) kmediaGroup(w http.ResponseWriter, r *http.Request) {
 	return
 }
 
+// changeStatus is also called with the key by a Google spreadsheet script, which cannot get a token.
 func (a *App) changeStatus(w http.ResponseWriter, r *http.Request) {
+	if !adminOrKey(w, r) {
+		return
+	}
+
+	// "<id>?" would turn the group removal below into DELETE on the user itself
+	if !userIDPattern.MatchString(r.FormValue("user_id")) {
+		httputil.RespondWithError(w, http.StatusBadRequest, "Not valid user id")
+		return
+	}
 
 	groupId := r.FormValue("group_id")
 	ctx := context.Background()
@@ -796,7 +837,7 @@ func (a *App) changeStatus(w http.ResponseWriter, r *http.Request) {
 			// Remove user from pending or guests groups
 			for _, v := range groups {
 				if *v.ID == GalaxyPending || *v.ID == GalaxyGuests {
-					err := a.client.DeleteUserFromGroup(ctx, a.token.AccessToken, "main", userId, *v.ID)
+					err := a.client.DeleteUserFromGroup(ctx, a.token.AccessToken, "main", *pu.ID, *v.ID)
 					if err != nil {
 						httputil.NewInternalError(pkgerr.WithStack(err)).Abort(w, r)
 						return
